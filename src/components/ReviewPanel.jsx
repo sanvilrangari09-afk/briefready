@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Check, Copy, ListChecks } from 'lucide-react'
+import { Check, Copy, Cpu, ListChecks, ShieldCheck } from 'lucide-react'
 import ReviewItem from './ReviewItem.jsx'
 
 const FILTER_OPTIONS = ['All', 'Confirmed', 'Unclear', 'Missing']
@@ -10,6 +10,12 @@ export default function ReviewPanel({
   activeQuote,
   onSelectQuote,
   vagueCount,
+  verification,
+  provider,
+  providerLabel,
+  fallbackUsed,
+  fallbackReason,
+  isOutdated,
 }) {
   const [statusFilter, setStatusFilter] = useState('All')
   const [copied, setCopied] = useState(false)
@@ -40,8 +46,15 @@ export default function ReviewPanel({
       .filter((category) => statusFilter === 'All' || category.visibleItems.length > 0)
   }, [categories, statusFilter])
 
+  const questionCount = stats.Unclear + stats.Missing
+
   const handleCopyQuestions = async () => {
-    const lines = ['Hi, thanks for sharing your brief! A few quick questions before we finalize scope:', '']
+    if (questionCount === 0) return
+
+    const lines = [
+      'Hi, thanks for sharing your brief! A few quick questions before we finalize scope:',
+      '',
+    ]
     let number = 1
     for (const category of categories) {
       for (const item of category.items) {
@@ -63,6 +76,16 @@ export default function ReviewPanel({
 
   return (
     <section aria-labelledby="brief-review-heading" className="flex flex-col gap-4">
+      {/* Outdated banner */}
+      {isOutdated && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <strong className="font-semibold">Showing previous review:</strong> You edited
+          the request text after this analysis. Click{' '}
+          <strong className="font-semibold">Review brief</strong> to analyze the updated
+          text.
+        </div>
+      )}
+
       {/* Summary & Filters Card */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -72,20 +95,24 @@ export default function ReviewPanel({
               <h2 id="brief-review-heading" className="text-base font-bold text-slate-900">
                 Brief Review
               </h2>
-              <span className="rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                8 categories · Preview data
+              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-900">
+                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                <span>8 categories · Verified quotes</span>
               </span>
+              
             </div>
             <p className="mt-1 text-xs text-slate-600">
-              Every item shows an explicit status label, exact quote (when present), and a
-              follow-up question.
+              Every Confirmed and Unclear quote is checked verbatim against your pasted
+              text in code.
+              {fallbackUsed && fallbackReason ? ` (${fallbackReason}.)` : ''}
             </p>
           </div>
 
           <button
             type="button"
             onClick={handleCopyQuestions}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50"
+            disabled={questionCount === 0}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {copied ? (
               <>
@@ -100,6 +127,28 @@ export default function ReviewPanel({
             )}
           </button>
         </div>
+
+        {/* Verification summary note when code adjusted any items */}
+        {verification &&
+          (verification.downgradedCount > 0 || verification.titlesAdjustedCount > 0) && (
+            <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
+              <strong className="font-semibold">Automatic checks applied:</strong>{' '}
+              {verification.downgradedCount > 0 && (
+                <span>
+                  {verification.downgradedCount}{' '}
+                  {verification.downgradedCount === 1 ? 'item was' : 'items were'}{' '}
+                  downgraded to Missing because the quote was not found verbatim.{' '}
+                </span>
+              )}
+              {verification.titlesAdjustedCount > 0 && (
+                <span>
+                  {verification.titlesAdjustedCount}{' '}
+                  {verification.titlesAdjustedCount === 1 ? 'title was' : 'titles were'}{' '}
+                  matched directly to client wording.
+                </span>
+              )}
+            </div>
+          )}
 
         {/* Summary Counters (always labelled in text) */}
         <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -190,22 +239,29 @@ export default function ReviewPanel({
               </div>
 
               <div className="space-y-3 p-3.5 sm:p-4">
-                {category.visibleItems.map((item) => {
-                  const quoteExistsInText =
-                    Boolean(item.quote) &&
-                    Boolean(requestText) &&
-                    requestText.includes(item.quote)
+                {category.visibleItems.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-600">
+                    No items identified for this category.
+                  </p>
+                ) : (
+                  category.visibleItems.map((item) => {
+                    const quoteExistsInText =
+                      item.quoteVerified !== false &&
+                      Boolean(item.quote) &&
+                      Boolean(requestText) &&
+                      requestText.includes(item.quote)
 
-                  return (
-                    <ReviewItem
-                      key={item.id}
-                      item={item}
-                      isQuoteSelected={Boolean(activeQuote) && activeQuote === item.quote}
-                      quoteExistsInText={quoteExistsInText}
-                      onSelectQuote={onSelectQuote}
-                    />
-                  )
-                })}
+                    return (
+                      <ReviewItem
+                        key={item.id}
+                        item={item}
+                        isQuoteSelected={Boolean(activeQuote) && activeQuote === item.quote}
+                        quoteExistsInText={quoteExistsInText}
+                        onSelectQuote={onSelectQuote}
+                      />
+                    )
+                  })
+                )}
               </div>
             </section>
           )

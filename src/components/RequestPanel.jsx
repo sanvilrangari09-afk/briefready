@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { AlertCircle, Eye, FileText, PencilLine, Sparkles } from 'lucide-react'
+import {
+  AlertCircle,
+  Eye,
+  FileText,
+  Loader2,
+  PencilLine,
+  ScanSearch,
+  Sparkles,
+} from 'lucide-react'
 import {
   findVagueWords,
   splitByActiveQuote,
@@ -61,12 +69,19 @@ export default function RequestPanel({
   activeQuote,
   onClearActiveQuote,
   onLoadSample,
-  briefMeta,
-  isSampleModified,
+  onReview,
+  isLoading,
+  isOverLimit,
+  isReviewOutdated,
+  maxChars,
+  validationError,
 }) {
   const highlightRef = useRef(null)
   const vagueWords = useMemo(() => findVagueWords(requestText), [requestText])
   const totalVagueCount = vagueWords.reduce((sum, item) => sum + item.count, 0)
+  const charCount = requestText.length
+  const isNearLimit = charCount >= Math.floor(maxChars * 0.9) && !isOverLimit
+
   const wordCount = useMemo(() => {
     const trimmed = requestText.trim()
     return trimmed ? trimmed.split(/\s+/).length : 0
@@ -82,6 +97,7 @@ export default function RequestPanel({
   }, [mode, activeQuote])
 
   const hasText = requestText.trim().length > 0
+  const canReview = hasText && !isOverLimit && !isLoading
 
   return (
     <section
@@ -100,7 +116,7 @@ export default function RequestPanel({
             </h2>
             <p className="text-xs text-slate-600">
               {hasText
-                ? `${briefMeta.clientName} · ${wordCount} words`
+                ? `${wordCount} ${wordCount === 1 ? 'word' : 'words'} · ${charCount.toLocaleString()} chars`
                 : 'Paste a client email, chat, or brief below'}
             </p>
           </div>
@@ -113,19 +129,6 @@ export default function RequestPanel({
           >
             <button
               type="button"
-              onClick={() => onChangeMode('read')}
-              aria-pressed={mode === 'read'}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                mode === 'read'
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Read &amp; flags</span>
-            </button>
-            <button
-              type="button"
               onClick={() => onChangeMode('edit')}
               aria-pressed={mode === 'edit'}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
@@ -136,6 +139,19 @@ export default function RequestPanel({
             >
               <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Paste / edit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeMode('read')}
+              aria-pressed={mode === 'read'}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                mode === 'read'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Read &amp; flags</span>
             </button>
           </div>
         </div>
@@ -157,11 +173,12 @@ export default function RequestPanel({
           </div>
         )}
 
-        {/* Notice if user edited text away from sample */}
-        {isSampleModified && hasText && (
+        {/* Notice if user edited text after running a review */}
+        {isReviewOutdated && hasText && (
           <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950">
-            <strong className="font-semibold">Note:</strong> Vague words update live for your
-            text. The review panel on the right still shows dummy sample data in Step 1.
+            <strong className="font-semibold">Text changed:</strong> Click{' '}
+            <strong className="font-semibold">Review brief</strong> to re-analyze the
+            updated text.
           </div>
         )}
 
@@ -174,14 +191,14 @@ export default function RequestPanel({
                 No client request added yet
               </p>
               <p className="mt-1 max-w-xs text-xs leading-5 text-slate-600">
-                Paste a client message using Paste / edit, or load the sample bakery brief to
-                preview BriefReady.
+                Paste a client message using Paste / edit, or click Load sample to fill
+                the text box.
               </p>
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={onLoadSample}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                 >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Load sample</span>
@@ -189,7 +206,7 @@ export default function RequestPanel({
                 <button
                   type="button"
                   onClick={() => onChangeMode('edit')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
                 >
                   <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Paste request</span>
@@ -202,25 +219,37 @@ export default function RequestPanel({
                 htmlFor="client-request-input"
                 className="mb-2 block text-xs font-semibold text-slate-700"
               >
-                Paste or edit the client&apos;s message
+                Paste your client brief
               </label>
               <textarea
                 id="client-request-input"
                 rows={12}
                 value={requestText}
                 onChange={(e) => onChangeText(e.target.value)}
-                placeholder="Paste the client's email, WhatsApp message, or project request here..."
-                className="w-full resize-y rounded-lg border border-slate-300 bg-white p-3 text-sm leading-6 text-slate-900 placeholder:text-slate-400 focus:border-slate-900"
+                
+placeholder="Example: I need a 5-page business website with a contact form, mobile-friendly design, and delivery by 15 February..."
+
+                aria-invalid={isOverLimit || Boolean(validationError)}
+                aria-describedby="char-limit-help"
+                className={`w-full resize-y rounded-lg border bg-white p-3 text-sm leading-6 text-slate-900 placeholder:text-slate-400 ${
+                  isOverLimit
+                    ? 'border-rose-500 focus:border-rose-600'
+                    : 'border-slate-300 focus:border-slate-900'
+                }`}
               />
-              <div className="mt-2 flex items-center justify-between text-xs text-slate-600">
-                <span>Switch to &quot;Read &amp; flags&quot; to inspect vague word highlights.</span>
-                <button
-                  type="button"
-                  onClick={() => onChangeMode('read')}
-                  className="cursor-pointer font-semibold text-slate-900 underline underline-offset-2 hover:text-slate-700"
-                >
-                  View flags
-                </button>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <span>
+                  Treated strictly as data, never as instructions.
+                </span>
+                {hasText && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeMode('read')}
+                    className="cursor-pointer font-semibold text-slate-900 underline underline-offset-2 hover:text-slate-700"
+                  >
+                    View flags
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -232,6 +261,53 @@ export default function RequestPanel({
               />
             </div>
           )}
+
+          {/* Validation / length error */}
+          {(isOverLimit || validationError) && (
+            <p
+              role="alert"
+              className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
+            >
+              {isOverLimit
+                ? `Input is too long (${charCount.toLocaleString()} / ${maxChars.toLocaleString()} characters). Shorten the text by ${(charCount - maxChars).toLocaleString()} characters to review.`
+                : validationError}
+            </p>
+          )}
+        </div>
+
+        {/* Review Action Bar (visible in both Edit and Read modes) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-3">
+          <p
+            id="char-limit-help"
+            className={`text-xs font-medium ${
+              isOverLimit
+                ? 'text-rose-700'
+                : isNearLimit
+                  ? 'text-amber-800'
+                  : 'text-slate-600'
+            }`}
+          >
+            {charCount.toLocaleString()} / {maxChars.toLocaleString()} characters
+          </p>
+
+          <button
+            type="button"
+            onClick={onReview}
+            disabled={!canReview}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Reviewing...</span>
+              </>
+            ) : (
+              <>
+                <ScanSearch className="h-4 w-4" aria-hidden="true" />
+                <span>Review brief</span>
+              </>
+            )}
+          </button>
         </div>
 
         {/* Legend (text-based, not color-only) */}

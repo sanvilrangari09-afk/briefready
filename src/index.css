@@ -40,3 +40,41 @@
   border-radius: 3px;
   padding: 0 2px;
 }
+
+/* BriefReady visual polish */
+
+::selection {
+  background: #dbeafe;
+  color: #1e3a8a;
+}
+
+textarea {
+  min-height: 220px;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+textarea:focus {
+  border-color: #334155;
+  box-shadow: 0 0 0 3px rgb(148 163 184 / 20%);
+  outline: none;
+}
+
+button {
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  textarea {
+    min-height: 180px;
+  }
+}
